@@ -22,6 +22,11 @@ APP_INSTALL_LOCATION ?= /Applications
 
 .PHONY: bootstrap build-dev build test run clean install help
 
+SWIFT ?= swift
+ifeq ($(strip $(SWIFT)),)
+SWIFT := swift
+endif
+
 ifeq ($(shell uname -s),Linux)
 export DEVSPACE_LINUX_TERMINAL ?= ghostty
 LINUX_DEV_PREFIX ?= build/linux-dev
@@ -39,7 +44,6 @@ LINUX_PACKAGE_ARCH ?= $(shell dpkg --print-architecture)
 LINUX_PACKAGE_OUTPUT ?= build/devspace_$(LINUX_PACKAGE_VERSION)_$(LINUX_PACKAGE_ARCH).deb
 LINUX_INSTALL_PREFIX ?= $(HOME)/.local
 LINUX_INSTALL_BUNDLE ?=
-SWIFT ?= swift
 SWIFTC ?= swiftc
 
 # Each bundle receives an inventory generated from the native archives used
@@ -220,18 +224,18 @@ test:
 	$(SWIFT) test --scratch-path "$(LINUX_SWIFT_SCRATCH)"
 else
 build-dev:
-	swift build --product DevSpaceApp
+	$(SWIFT) build --product DevSpaceApp
 	bash scripts/assemble-app.sh debug "DevSpaceDev" DevSpaceDev "$(LOG_PATH)"
 	@mkdir -p .tmp && ln -sfn "$(LOG_PATH)" .tmp/devspace.log
 
 ifneq ($(shell uname -s),Linux)
 build:
-	swift build -c release --product DevSpaceApp
+	$(SWIFT) build -c release --product DevSpaceApp
 	bash scripts/assemble-app.sh release "DevSpace" DevSpace ""
 endif
 
 test:
-	swift test
+	$(SWIFT) test $(SWIFT_TEST_ARGS)
 
 run: build-dev
 	@# Match by bundle path — `pkill -x DevSpace` would also kill the installed

@@ -1356,11 +1356,9 @@ final class AppModel: ObservableObject {
         return PastedImage(data: png, ext: "png")
     }
 
-    /// libghostty's own Cmd+V paste (`AppTerminalView.paste(_:)`) reads only
-    /// `.string` from the general pasteboard and is a documented no-op when
-    /// that's absent (the exact mechanism this whole feature works around
-    /// for image-only content). Returning `nil` from the key monitor above
-    /// is supposed to suppress that competing Edit-menu-bound action, but
+    /// libghostty's own Cmd+V paste (`AppTerminalView.paste(_:)`) can read
+    /// text or file paths from the general pasteboard. Returning `nil` from
+    /// the key monitor should suppress that competing Edit menu action, but
     /// empirically it doesn't reliably: a copied file's plain-text display
     /// name has been observed landing in the terminal ALONGSIDE our own
     /// injected path, from a single ⌘V. Rather than depend on AppKit's
