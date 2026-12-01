@@ -43,6 +43,8 @@ private struct DevSpaceTerminalViewRepresentable: NSViewRepresentable {
 
     func makeNSView(context _: Context) -> DevSpaceTerminalView {
         let view = DevSpaceTerminalView(frame: .zero)
+        // Local file paths are inaccessible to the remote workspace.
+        view.acceptsFileDrops = false
         view.delegate = state
         configure(view)
         return view
