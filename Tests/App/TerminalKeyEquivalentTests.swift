@@ -178,6 +178,7 @@ final class TerminalKeyEquivalentTests: XCTestCase {
         }
         view.handleKeyEquivalent = model.handleTerminalKeyEquivalent
         session.receive("\u{1b}[>7u")
+        XCTAssertTrue(session.waitForPendingOutput())
         drainMainRunLoop()
 
         dispatchThroughWindowKeyEquivalent(keyEvent(
@@ -297,6 +298,7 @@ final class TerminalKeyEquivalentTests: XCTestCase {
         drainMainRunLoop()
 
         session.receive("\u{1b}[>7u")
+        XCTAssertTrue(session.waitForPendingOutput())
         drainMainRunLoop()
 
         // Establish that this real surface forwards Cmd+B as Kitty bytes when

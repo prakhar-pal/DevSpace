@@ -29,13 +29,11 @@ cp "$BIN" "$APP/Contents/MacOS/DevSpace"
 cp "$MACOS_DIR/Info.plist" "$APP/Contents/Info.plist"
 cp "$ICNS" "$APP/Contents/Resources/$ICON.icns"
 
-# Copy any SwiftPM resource bundles (e.g. Ghostty shaders/themes) so
-# Bundle.module resolves them whether looked up beside the binary or in
-# Resources.
+# Ghostty looks for its SwiftPM resource bundle in Contents/Resources
+# when running inside an assembled app.
 shopt -s nullglob
 for b in "$MACOS_DIR/.build/$CONFIG/"*.bundle; do
     cp -R "$b" "$APP/Contents/Resources/"
-    cp -R "$b" "$APP/Contents/MacOS/"
 done
 
 "$PB" -c "Set :CFBundleDisplayName $DISPLAY" "$APP/Contents/Info.plist"

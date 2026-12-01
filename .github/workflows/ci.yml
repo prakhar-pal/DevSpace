@@ -62,10 +62,9 @@ jobs:
     if: >-
       github.head_ref != 'release/main' &&
       !contains(github.event.head_commit.message, 'chore: release v')
-    # macos-15 ships Xcode 16 / Swift 6, required by libghostty-spm
-    # (swift-tools-version 6.0). macos-14 defaults to Swift 5.9 and can't even
-    # resolve the dependency.
     runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
 

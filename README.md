@@ -62,7 +62,7 @@ previous Tauri version:
 ## Requirements
 
 - macOS 14+ (Apple Silicon or Intel)
-- Xcode's Swift toolchain (`swift` on PATH) — building uses pure SwiftPM, no
+- Swift 6.2 or later (included in Xcode 26) — building uses pure SwiftPM, no
   `xcodebuild` or `.xcodeproj`
 - The [`devpod` CLI](https://devpod.sh/docs/getting-started/install) configured
   with your provider
