@@ -39,7 +39,6 @@ LINUX_PACKAGE_ARCH ?= $(shell dpkg --print-architecture)
 LINUX_PACKAGE_OUTPUT ?= build/devspace_$(LINUX_PACKAGE_VERSION)_$(LINUX_PACKAGE_ARCH).deb
 LINUX_INSTALL_PREFIX ?= $(HOME)/.local
 LINUX_INSTALL_BUNDLE ?=
-SWIFT ?= swift
 SWIFTC ?= swiftc
 
 # Each bundle receives an inventory generated from the native archives used

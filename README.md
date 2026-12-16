@@ -62,8 +62,8 @@ previous Tauri version:
 ## Requirements
 
 - macOS 14+ (Apple Silicon or Intel)
-- Swift 6.2 or later (included in Xcode 26) — building uses pure SwiftPM, no
-  `xcodebuild` or `.xcodeproj`
+- Swift 6.0 or later — building uses pure SwiftPM, no `xcodebuild` or
+  `.xcodeproj`
 - The [`devpod` CLI](https://devpod.sh/docs/getting-started/install) configured
   with your provider
 - Optional: [Zed](https://zed.dev) for ⌘O, a
@@ -93,7 +93,7 @@ open "build/DevSpaceDev.app"
 
 Notes:
 
-- The first build downloads libghostty's prebuilt xcframework from GitHub
+- The first build downloads libghostty's prebuilt XCFramework from GitHub
   releases (network required once; cached afterwards).
 - Bundles are ad-hoc signed. On another Mac, Gatekeeper requires right-click →
   Open; distributable builds need Developer ID signing + notarization.

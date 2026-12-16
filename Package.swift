@@ -30,7 +30,7 @@ var targets: [Target] = [
 
 #if os(macOS)
 dependencies.append(
-    .package(url: "https://github.com/Lakr233/libghostty-spm.git", exact: "2.2.2026113001")
+    .package(url: "https://github.com/Lakr233/libghostty-spm.git", exact: "1.6.20260929")
 )
 targets += [
     // The SwiftUI app. Assembled into a .app bundle by the Makefile.
