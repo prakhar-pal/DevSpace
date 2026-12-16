@@ -22,11 +22,6 @@ APP_INSTALL_LOCATION ?= /Applications
 
 .PHONY: bootstrap build-dev build test run clean install help
 
-SWIFT ?= swift
-ifeq ($(strip $(SWIFT)),)
-SWIFT := swift
-endif
-
 ifeq ($(shell uname -s),Linux)
 export DEVSPACE_LINUX_TERMINAL ?= ghostty
 LINUX_DEV_PREFIX ?= build/linux-dev
@@ -224,18 +219,18 @@ test:
 	$(SWIFT) test --scratch-path "$(LINUX_SWIFT_SCRATCH)"
 else
 build-dev:
-	$(SWIFT) build --product DevSpaceApp
+	swift build --product DevSpaceApp
 	bash scripts/assemble-app.sh debug "DevSpaceDev" DevSpaceDev "$(LOG_PATH)"
 	@mkdir -p .tmp && ln -sfn "$(LOG_PATH)" .tmp/devspace.log
 
 ifneq ($(shell uname -s),Linux)
 build:
-	$(SWIFT) build -c release --product DevSpaceApp
+	swift build -c release --product DevSpaceApp
 	bash scripts/assemble-app.sh release "DevSpace" DevSpace ""
 endif
 
 test:
-	$(SWIFT) test $(SWIFT_TEST_ARGS)
+	swift test
 
 run: build-dev
 	@# Match by bundle path — `pkill -x DevSpace` would also kill the installed

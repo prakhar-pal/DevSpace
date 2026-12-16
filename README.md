@@ -93,9 +93,8 @@ open "build/DevSpaceDev.app"
 
 Notes:
 
-- The first macOS build downloads libghostty's prebuilt XCFramework from GitHub
-  releases. If the active Xcode provides Swift older than 6.0, select an
-  installed Swift 6.0+ toolchain with `make SWIFT=/path/to/swift run`.
+- The first build downloads libghostty's prebuilt XCFramework from GitHub
+  releases (network required once; cached afterwards).
 - Bundles are ad-hoc signed. On another Mac, Gatekeeper requires right-click →
   Open; distributable builds need Developer ID signing + notarization.
 

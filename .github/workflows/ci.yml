@@ -63,8 +63,6 @@ jobs:
       github.head_ref != 'release/main' &&
       !contains(github.event.head_commit.message, 'chore: release v')
     runs-on: macos-15
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
 
