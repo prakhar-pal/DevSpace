@@ -208,14 +208,14 @@ final class ActionPanelTests: XCTestCase {
         ))
     }
 
-    func testMountedTerminalAwaitingIntegrationStillShowsConnecting() {
+    func testMountedTerminalAwaitingFirstOutputStillShowsConnecting() {
         XCTAssertEqual(
             ActionPanel.connectionAction(
                 workspaceState: "Running",
                 isConnecting: AppModel.isConnecting(
                     isOpened: true,
                     hasPanes: true,
-                    isAwaitingShellIntegration: true
+                    isAwaitingFirstOutput: true
                 )
             ),
             .connecting

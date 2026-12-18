@@ -140,7 +140,7 @@ final class SidebarTests: XCTestCase {
         XCTAssertFalse(stopping.canOpenInZed("wc-1"))
     }
 
-    func testPendingHandoffBlocksReloadAndNewTerminalUntilVisible() async {
+    func testPendingShellSetupDoesNotBlockTerminalActions() async {
         let id = "pending-pod"
         let runner = BlockingShellIntegrationRunner()
         let model = AppModel(
@@ -166,23 +166,14 @@ final class SidebarTests: XCTestCase {
         model.panes[id]?.first?.onFirstOutput?()
         XCTAssertEqual(runner.shellIntegrationStarted.wait(timeout: .now() + 1), .success)
 
-        let pendingPaneIDs = model.panes[id]!.map(\.id)
-        let pendingActivePane = model.activePane[id]
-        XCTAssertFalse(model.isTerminalVisible(id))
-
-        model.reload(id)
+        XCTAssertTrue(model.isTerminalVisible(id))
         model.newTerminal(id)
-
-        XCTAssertEqual(model.panes[id]!.map(\.id), pendingPaneIDs)
-        XCTAssertEqual(model.activePane[id], pendingActivePane)
+        XCTAssertEqual(model.panes[id]?.count, 2)
+        XCTAssertNotEqual(model.activePane[id], model.panes[id]?.first?.id)
 
         runner.releaseShellIntegration.signal()
-        for _ in 0 ..< 100 where !model.isTerminalVisible(id) {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        for _ in 0 ..< 100 { await Task.yield() }
         XCTAssertTrue(model.isTerminalVisible(id))
-
-        model.newTerminal(id)
         XCTAssertEqual(model.panes[id]?.count, 2)
         let activeBeforeReload = model.activePane[id]
         model.reload(id)
@@ -219,8 +210,8 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(model.panes[id]?.first?.id, mountedPaneID)
     }
 
-    func testTimedOutShellIntegrationRevealsTheMountedTerminal() async {
-        let id = "timed-out-integration-pod"
+    func testTimedOutFirstOutputRevealsTheMountedTerminal() async {
+        let id = "timed-out-first-output-pod"
         let runner = BlockingShellIntegrationRunner()
         let scheduler = ManualHandoffTimeoutScheduler()
         let model = AppModel(
