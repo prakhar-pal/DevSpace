@@ -269,7 +269,7 @@ final class AppModel: ObservableObject {
     private var stoppingTransports: [String: SSHTransportControlling] = [:]
     /// A manual Connect received while its prior master is stopping. The
     /// attempt begins after the previous master releases its lease.
-    private var pendingSSHReconnectStartTimes: [String: UInt64] = [:]
+    private var pendingSSHReconnects: Set<String> = []
     /// Primary SSH panes that have not produced PTY output yet. This startup
     /// classification outlives the presentation handoff timeout so a late
     /// pre-ready failure can still use the connection retry path.
@@ -307,18 +307,15 @@ final class AppModel: ObservableObject {
 
     enum TerminalHandoffAction: Equatable {
         case revealOriginal
-        case restartRemoteShellThenReveal
     }
 
     enum TerminalHandoffEvent: Equatable {
         case firstOutput(paneID: UUID)
-        case integrationFinished(paneID: UUID, succeeded: Bool, sshProducedOutputAtIngress: Bool)
         case timedOut(paneID: UUID)
     }
 
     struct TerminalHandoffState: Equatable {
         let paneID: UUID
-        private var sshProducedOutput = false
         private var isPending = true
 
         init(paneID: UUID) {
@@ -330,15 +327,8 @@ final class AppModel: ObservableObject {
             switch event {
             case .firstOutput(let eventPaneID):
                 guard eventPaneID == paneID else { return nil }
-                sshProducedOutput = true
-                return nil
-            case .integrationFinished(let eventPaneID, let succeeded, let sshProducedOutputAtIngress):
-                guard eventPaneID == paneID else { return nil }
                 isPending = false
-                return AppModel.terminalHandoffAction(
-                    integrationSucceeded: succeeded,
-                    sshProducedOutput: sshProducedOutput || sshProducedOutputAtIngress
-                )
+                return .revealOriginal
             case .timedOut(let eventPaneID):
                 guard eventPaneID == paneID else { return nil }
                 isPending = false
@@ -351,23 +341,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    nonisolated static func terminalHandoffAction(
-        integrationSucceeded: Bool,
-        sshProducedOutput: Bool
-    ) -> TerminalHandoffAction {
-        switch WorkspaceController.terminalHandoffAction(
-            integrationSucceeded: integrationSucceeded,
-            sshProducedOutput: sshProducedOutput
-        ) {
-        case .revealOriginal: .revealOriginal
-        case .restartRemoteShellThenReveal: .restartRemoteShellThenReveal
-        }
-    }
-
-    nonisolated static func shouldConfirmSSH(forShellIntegrationSuccess succeeded: Bool) -> Bool {
-        succeeded
-    }
-
     static func startTerminalHandoff(
         mountPrimary: () -> Void,
         scheduleTimeout: (TimeInterval) -> Void,
@@ -375,23 +348,6 @@ final class AppModel: ObservableObject {
     ) {
         mountPrimary()
         scheduleTimeout(timeout)
-    }
-
-    nonisolated static func elapsedMilliseconds(startedAt: UInt64, now: UInt64) -> UInt64 {
-        guard now >= startedAt else { return 0 }
-        return (now - startedAt) / 1_000_000
-    }
-
-    static func isTerminalReady(hooksFinished: Bool, shellIntegrationFinished: Bool) -> Bool {
-        shellIntegrationFinished
-    }
-
-    private nonisolated static func logConnection(_ id: String, phase: String, startedAt: UInt64) {
-        let elapsed = elapsedMilliseconds(
-            startedAt: startedAt,
-            now: DispatchTime.now().uptimeNanoseconds
-        )
-        Log.write("connect pod=\(id) phase=\(phase) elapsed_ms=\(elapsed)")
     }
 
     // 10s status polling: halves the devpod/kubectl load of 5s while keeping
@@ -560,7 +516,6 @@ final class AppModel: ObservableObject {
     /// not delay terminal creation: the user can open a shell while it runs.
     private func injectClaudeHooks(
         _ id: String,
-        startedAt: UInt64,
         then completion: @escaping () -> Void = {}
     ) {
         let r = runner
@@ -568,7 +523,6 @@ final class AppModel: ObservableObject {
         let installManualHelper = installManualNotifyHelper
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) { [weak self] in
             var sshOK = false
-            Self.logConnection(id, phase: "hook-started", startedAt: startedAt)
             if token.isEmpty {
                 Log.write("inject: no token — skipping hook injection for pod=\(id)")
             } else {
@@ -585,7 +539,6 @@ final class AppModel: ObservableObject {
                     Log.write("inject: FAILED pod=\(id): \(error)")
                 }
             }
-            Self.logConnection(id, phase: "hooks-finished", startedAt: startedAt)
             DispatchQueue.main.async {
                 if sshOK { self?.sshConfirmed(id) }
                 completion()
@@ -593,12 +546,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Install OSC 7 shell integration concurrently with the initial terminal.
-    /// Completion is best-effort; a separate fail-open deadline ensures this
-    /// background CLI call can never keep a usable terminal hidden.
+    /// Install OSC 7 integration after the terminal is visible. Its completion
+    /// starts Claude hook setup, keeping the two remote setup commands serialized.
     private func injectShellIntegration(
         _ id: String,
-        startedAt: UInt64,
         then completion: @escaping (Bool) -> Void = { _ in }
     ) {
         let r = runner
@@ -612,7 +563,6 @@ final class AppModel: ObservableObject {
             } catch {
                 Log.write("inject: shell integration FAILED pod=\(id): \(error)")
             }
-            Self.logConnection(id, phase: "shell-integration-finished", startedAt: startedAt)
             DispatchQueue.main.async {
                 completion(sshOK)
             }
@@ -1446,22 +1396,21 @@ final class AppModel: ObservableObject {
         connect(id)
     }
 
-    private func openSSHIfNeeded(_ id: String, startedAt: UInt64? = nil) {
+    private func openSSHIfNeeded(_ id: String) {
         guard validID(id) else { return }
         if stoppingTransports[id] != nil {
-            pendingSSHReconnectStartTimes[id] = startedAt ?? DispatchTime.now().uptimeNanoseconds
+            pendingSSHReconnects.insert(id)
             return
         }
         guard !opened.contains(id), !starting.contains(id), !shuttingDown.contains(id),
               !recreating.contains(id)
         else { return }
         opened.insert(id)
-        beginSSHAttempt(id, startedAt: startedAt ?? DispatchTime.now().uptimeNanoseconds)
+        beginSSHAttempt(id)
     }
 
-    private func beginSSHAttempt(_ id: String, startedAt attemptStartedAt: UInt64) {
+    private func beginSSHAttempt(_ id: String) {
         let generation = sshConnectionGenerations.begin(workspaceID: id)
-        Self.logConnection(id, phase: "requested", startedAt: attemptStartedAt)
         sshProxyResolver(id) { [weak self] proxyCommand in
             guard let self,
                   self.opened.contains(id),
@@ -1477,8 +1426,7 @@ final class AppModel: ObservableObject {
             self.openResolvedSSH(
                 id,
                 proxyCommand: proxyCommand,
-                generation: generation,
-                startedAt: attemptStartedAt
+                generation: generation
             )
         }
     }
@@ -1486,8 +1434,7 @@ final class AppModel: ObservableObject {
     private func openResolvedSSH(
         _ id: String,
         proxyCommand: String?,
-        generation: UUID,
-        startedAt attemptStartedAt: UInt64
+        generation: UUID
     ) {
         guard transports[id] == nil else { return }
         let transport = sshTransportFactory(id, proxyCommand)
@@ -1498,8 +1445,7 @@ final class AppModel: ObservableObject {
                 id,
                 proxyCommand: proxyCommand,
                 transport: transport,
-                generation: generation,
-                startedAt: attemptStartedAt
+                generation: generation
             )
         }
         transport.onStartError = { [weak self] error in
@@ -1515,8 +1461,7 @@ final class AppModel: ObservableObject {
         _ id: String,
         proxyCommand: String?,
         transport: SSHTransportControlling,
-        generation: UUID,
-        startedAt attemptStartedAt: UInt64
+        generation: UUID
     ) {
         guard opened.contains(id),
               sshConnectionGenerations.isCurrent(generation, workspaceID: id),
@@ -1527,10 +1472,7 @@ final class AppModel: ObservableObject {
         let initialPane = makeTerminal(
             id,
             controlPath: transport.controlPath,
-            proxyCommand: proxyCommand,
-            onStart: {
-                Self.logConnection(id, phase: "ssh-pty-started", startedAt: attemptStartedAt)
-            }
+            proxyCommand: proxyCommand
         )
         initialPane.onFirstOutput = { [weak self, paneID = initialPane.id] in
             self?.primarySSHProducedOutput(id, paneID: paneID)
@@ -1554,14 +1496,12 @@ final class AppModel: ObservableObject {
                     let index = min(snapshot.activeIndex, restoredPanes.count - 1)
                     self.activePane[id] = restoredPanes[index].id
                 }
-                Self.logConnection(id, phase: "ssh-pane-mounted", startedAt: attemptStartedAt)
             },
             scheduleTimeout: { delay in
                 self.handoffTimeoutScheduler.schedule(after: delay) { [weak self, paneID = initialPane.id] in
-                    self?.resolveShellIntegration(
+                    self?.resolveTerminalHandoff(
                         id,
-                        event: .timedOut(paneID: paneID),
-                        startedAt: attemptStartedAt
+                        event: .timedOut(paneID: paneID)
                     )
                 }
             },
@@ -1641,9 +1581,8 @@ final class AppModel: ObservableObject {
         }
         pane.onFirstOutput = nil
 
-        guard var handoff = terminalHandoffs[id] else { return }
-        _ = handoff.handle(.firstOutput(paneID: paneID))
-        terminalHandoffs[id] = handoff
+        resolveTerminalHandoff(id, event: .firstOutput(paneID: paneID))
+        sshConfirmed(id)
         beginShellIntegration(id, paneID: paneID)
     }
 
@@ -1651,32 +1590,26 @@ final class AppModel: ObservableObject {
         guard opened.contains(id),
               let pane = panes[id]?.first,
               pane.id == paneID,
-              terminalHandoffs[id]?.paneID == paneID,
               shellIntegrationPanes.insert(paneID).inserted
         else { return }
-        let startedAt = DispatchTime.now().uptimeNanoseconds
-        injectShellIntegration(id, startedAt: startedAt) { [weak self, weak pane] success in
-            guard let pane else { return }
-            self?.resolveShellIntegration(
-                id,
-                event: .integrationFinished(
-                    paneID: paneID,
-                    succeeded: success,
-                    sshProducedOutputAtIngress: pane.hasReceivedPTYOutput
-                ),
-                startedAt: startedAt
-            )
+        injectShellIntegration(id) { [weak self] success in
+            guard let self else { return }
+            self.shellIntegrationPanes.remove(paneID)
+            guard self.opened.contains(id),
+                  self.panes[id]?.first?.id == paneID
+            else { return }
+            if success { self.sshConfirmed(id) }
+            self.injectClaudeHooks(id)
         }
     }
 
-    private func resolveShellIntegration(
+    private func resolveTerminalHandoff(
         _ id: String,
-        event: TerminalHandoffEvent,
-        startedAt: UInt64
+        event: TerminalHandoffEvent
     ) {
         let paneID: UUID
         switch event {
-        case .firstOutput(let id), .integrationFinished(let id, _, _), .timedOut(let id):
+        case .firstOutput(let id), .timedOut(let id):
             paneID = id
         }
         guard opened.contains(id),
@@ -1685,33 +1618,21 @@ final class AppModel: ObservableObject {
               var handoff = terminalHandoffs[id],
               let action = handoff.handle(event)
         else { return }
-        if case .integrationFinished(_, let succeeded, _) = event,
-           Self.shouldConfirmSSH(forShellIntegrationSuccess: succeeded)
-        {
-            sshConfirmed(id)
-        }
-        shellIntegrationPanes.remove(paneID)
         terminalHandoffs[id] = nil
 
-        if case .timedOut = event {
-            Self.logConnection(id, phase: "shell-integration-timeout", startedAt: startedAt)
-        }
         switch action {
         case .revealOriginal:
             break
-        case .restartRemoteShellThenReveal:
-            pane.restartRemoteShell()
-            Self.logConnection(id, phase: "remote-shell-restarted", startedAt: startedAt)
         }
-        Self.logConnection(id, phase: "terminal-revealed", startedAt: startedAt)
-        injectClaudeHooks(id, startedAt: startedAt)
     }
 
     private func cancelShellIntegrationHandoff(_ id: String) {
-        guard var handoff = terminalHandoffs[id] else { return }
-        shellIntegrationPanes.remove(handoff.paneID)
-        handoff.cancel()
-        terminalHandoffs[id] = nil
+        if var handoff = terminalHandoffs.removeValue(forKey: id) {
+            handoff.cancel()
+        }
+        for pane in panes[id] ?? [] {
+            shellIntegrationPanes.remove(pane.id)
+        }
     }
 
     // MARK: - Terminal tabs
@@ -1910,10 +1831,9 @@ final class AppModel: ObservableObject {
     /// restores the standing session intent and opens the terminal.
     func connect(_ id: String) {
         guard validID(id), byID[id]?.state == "Running" else { return }
-        let startedAt = DispatchTime.now().uptimeNanoseconds
         cancelSSHRecovery(id)
         autoConnect.insert(id)
-        openSSHIfNeeded(id, startedAt: startedAt)
+        openSSHIfNeeded(id)
     }
 
     func connectionFailure(_ id: String) -> String? {
@@ -1978,7 +1898,7 @@ final class AppModel: ObservableObject {
                 self.opened.remove(id)
                 return
             }
-            self.beginSSHAttempt(id, startedAt: DispatchTime.now().uptimeNanoseconds)
+            self.beginSSHAttempt(id)
         }
     }
 
@@ -2068,7 +1988,7 @@ final class AppModel: ObservableObject {
 
         switch result {
         case .success(let status) where status.state == "Running":
-            beginSSHAttempt(id, startedAt: DispatchTime.now().uptimeNanoseconds)
+            beginSSHAttempt(id)
         case .success:
             invalidateSSHConnection(id)
             cancelSSHRecovery(id)
@@ -2101,7 +2021,7 @@ final class AppModel: ObservableObject {
         sshStartupPanes[id] = nil
         sshRecoverySnapshots[id] = nil
         sshClientRetries[id] = nil
-        pendingSSHReconnectStartTimes[id] = nil
+        pendingSSHReconnects.remove(id)
         stopSSHTransport(id)
     }
 
@@ -2123,11 +2043,11 @@ final class AppModel: ObservableObject {
     }
 
     private func resumePendingSSHReconnect(_ id: String) {
-        guard let startedAt = pendingSSHReconnectStartTimes.removeValue(forKey: id),
+        guard pendingSSHReconnects.remove(id) != nil,
               autoConnect.contains(id),
               byID[id]?.state == "Running"
         else { return }
-        openSSHIfNeeded(id, startedAt: startedAt)
+        openSSHIfNeeded(id)
     }
 
     private func setPanes(_ id: String, _ list: [TerminalPaneModel]) {
@@ -2163,26 +2083,26 @@ final class AppModel: ObservableObject {
         Self.isConnecting(
             isOpened: opened.contains(id),
             hasPanes: !(panes[id] ?? []).isEmpty,
-            isAwaitingShellIntegration: terminalHandoffs[id] != nil
+            isAwaitingFirstOutput: terminalHandoffs[id] != nil
         )
     }
 
     static func isConnecting(
         isOpened: Bool,
         hasPanes: Bool,
-        isAwaitingShellIntegration: Bool = false
+        isAwaitingFirstOutput: Bool = false
     ) -> Bool {
-        isOpened && (!hasPanes || isAwaitingShellIntegration)
+        isOpened && (!hasPanes || isAwaitingFirstOutput)
     }
 
     func isTerminalVisible(_ id: String) -> Bool {
         opened.contains(id)
             && !(panes[id] ?? []).isEmpty
-            && Self.isTerminalVisible(isAwaitingShellIntegration: terminalHandoffs[id] != nil)
+            && Self.isTerminalVisible(isAwaitingFirstOutput: terminalHandoffs[id] != nil)
     }
 
-    static func isTerminalVisible(isAwaitingShellIntegration: Bool) -> Bool {
-        !isAwaitingShellIntegration
+    static func isTerminalVisible(isAwaitingFirstOutput: Bool) -> Bool {
+        !isAwaitingFirstOutput
     }
 
     func isPaneDisplayVisible(_ id: String) -> Bool {
